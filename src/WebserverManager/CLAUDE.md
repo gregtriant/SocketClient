@@ -10,6 +10,7 @@
 | `/sc/wifi` | GET | `_sendWifiPage` | WiFi config page |
 | `/sc/wifi/connect` | POST | `_handleWifiConnect` | Saves credentials + calls `_wifiManager->init()` |
 | `/sc/wifi/disconnect` | GET | inline lambda | Calls `WiFi.disconnect(true)` |
+| `/sc/wifi/forget` | POST | inline lambda | Replies, then `loop()` 500 ms later calls `WifiManager::forgetCredentials()` (NVS + the WiFi stack's own copy) and the `setReboot()` hook (`Cmd`): the device comes up in AP mode. 503 without a WifiManager (`init()` not called yet). The WiFi page's red "Forget WiFi" button (with a confirm) |
 | `/sc/upload` | GET | `_sendUploadPage` | OTA firmware upload page |
 | `/sc/upload` | POST | inline lambdas | Streams firmware via `Update` API; reboots on success (from `loop()`, see below) |
 | `/sc/on` | GET | inline lambda | `SocketClient::socketOn()` via `setSocketSwitch()`, not saved; redirects to `/sc/` |
@@ -24,7 +25,7 @@
 ESPAsyncWebServer does **prefix matching** — a handler for `/sc/wifi` will intercept requests to `/sc/wifi/scan`, `/sc/wifi/connect`, and `/sc/wifi/disconnect` before they reach their own handlers. The same applies to `/sc` vs all `/sc/...` routes.
 
 **Rule:** always register more-specific (longer) routes before shorter prefix routes. In `_setupWebServer()`:
-1. All `/sc/wifi/connect`, `/sc/wifi/disconnect`, `/sc/wifi/scan` — registered first
+1. All `/sc/wifi/connect`, `/sc/wifi/disconnect`, `/sc/wifi/forget`, `/sc/wifi/scan` — registered first
 2. `/sc/wifi` — registered after its sub-routes
 3. All other `/sc/...` routes
 4. `/sc/` and `/sc` — registered last, just before `onNotFound`

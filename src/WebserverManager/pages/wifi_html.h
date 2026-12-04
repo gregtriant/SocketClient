@@ -19,6 +19,7 @@ const char WIFI_HTML[] PROGMEM = R"rawliteral(
   <div class='toggle'><input type='checkbox' id='show' onclick='togglePassword()'><label for='show'>Show Password</label></div>
   <button id='connectBtn' onclick='doConnect()'>Connect</button>
   <button class='btn-outline' id='scanBtn' onclick='doScan()'>Scan Networks</button>
+  <button class='btn-danger' id='forgetBtn' onclick='doForget()'>Forget WiFi</button>
   <ul id='networkList'></ul>
 </div>
 <script>
@@ -53,6 +54,17 @@ const char WIFI_HTML[] PROGMEM = R"rawliteral(
     fetch('/sc/wifi/disconnect').then(r=>r.text()).then(t=>{
       document.getElementById('statusMsg').textContent=t;
     }).catch(()=>{});
+  }
+  function doForget(){
+    if(!confirm('Are you sure?\n\nThis forgets the saved WiFi network and reboots. The device then starts its own access point so WiFi can be set up again.'))return;
+    var btn=document.getElementById('forgetBtn');
+    btn.disabled=true;
+    fetch('/sc/wifi/forget',{method:'POST'}).then(r=>r.text()).then(t=>{
+      document.getElementById('statusMsg').textContent=t;
+    }).catch(()=>{
+      document.getElementById('statusMsg').textContent='Error sending request.';
+      btn.disabled=false;
+    });
   }
   function doScan(){
     var btn=document.getElementById('scanBtn');

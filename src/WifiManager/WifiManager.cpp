@@ -38,6 +38,29 @@ void WifiManager::init()
 }
 
 
+void WifiManager::forgetCredentials()
+{
+    SC_LOGI(WIFI_TAG, "Forgetting the saved WiFi credentials.");
+    _nvsManager->remove(NVS_SC_NAMESPACE, NVS_WIFI_SSID_TOKEN);
+    _nvsManager->remove(NVS_SC_NAMESPACE, NVS_WIFI_PASSWORD_TOKEN);
+    _wifi_ssid = "";
+    _wifi_password = "";
+    _pending_save = false;
+    _connecting_time = 0;
+
+    // The WiFi stack keeps its own copy in flash and would auto-connect with it on boot
+    // (always on the ESP8266; on the ESP32 when persistent): erase that too.
+#if defined(ESP32)
+    WiFi.disconnect(true, true);   // wifioff, eraseap
+#elif defined(ESP8266)
+    WiFi.persistent(true);         // so disconnect() also clears the stored config
+    WiFi.disconnect(true);
+#else
+    WiFi.disconnect(true);
+#endif
+}
+
+
 void WifiManager::setEnabled(bool on)
 {
     if (on == _enabled) return;

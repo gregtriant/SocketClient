@@ -19,6 +19,8 @@ button:hover:not(:disabled){background:var(--main-color-hover)}
 button:disabled{opacity:0.5;cursor:not-allowed}
 .btn-outline{background:var(--container-bg);color:var(--main-color);border:2px solid var(--main-color);}
 .btn-outline:hover:not(:disabled){background:var(--main-color);color:var(--button-text);}
+.btn-danger{background:#d32f2f;}
+.btn-danger:hover:not(:disabled){background:#b71c1c;}
 .file-input-wrapper{margin-bottom:16px;margin-top:5px;position:relative;display:flex;align-items:center;gap:10px;border:1px solid var(--border-color);border-radius:6px;padding:10px;cursor:pointer;background:#f9f9f9;}
 .file-input-wrapper input[type="file"]{opacity:0;position:absolute;left:0;top:0;height:100%;width:100%;cursor:pointer;}
 #fileName{font-size:14px;color:var(--input-text);}

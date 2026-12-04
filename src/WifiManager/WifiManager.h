@@ -134,5 +134,11 @@ public:
     // previously active on failure so a bad test doesn't disrupt the current connection.
     bool tryAndSaveCredentials(String ssid, String password, unsigned long timeoutMs = 15000);
 
+    // Erases the saved credentials - SocketClient's (NVS) and the copy the WiFi stack keeps for
+    // its own auto-connect - and disconnects. Meant to be followed by a reboot: with no
+    // credentials, init() starts the access point so WiFi can be set up again (/sc/wifi/forget).
+    // Call from the task that pumps loop(): NVSManager isn't thread-safe.
+    void forgetCredentials();
+
     // void setInternetRestoredCallback(std::function<void()> cb) { _onInternetRestored = cb; }
 };

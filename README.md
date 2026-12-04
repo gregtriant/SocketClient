@@ -209,6 +209,7 @@ Call `sc.initWebserver(80)` to enable. The server starts immediately and is acce
 | `/sc/wifi` | GET | WiFi credential form with network scan |
 | `/sc/wifi/connect` | POST | Save credentials and connect (`ssid`, `password`) |
 | `/sc/wifi/disconnect` | GET | Disconnect from current network |
+| `/sc/wifi/forget` | POST | Erase the saved WiFi credentials and reboot into access point mode ("Forget WiFi" button on `/sc/wifi`) |
 | `/sc/wifi/scan` | GET | JSON list of visible networks with RSSI |
 | `/sc/info` | GET | JSON: `{app, version, type, heap, ssid, rssi}` |
 | `/sc/status` | GET | JSON: current device status (your `sendStatus` data) |

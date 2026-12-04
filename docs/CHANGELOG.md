@@ -1,5 +1,16 @@
 # Changelog for Socket Client library
 
+## [1.16.0] - 2026-12-04
+
+### Added
+
+- "Forget WiFi" on the `/sc/wifi` page (red button, asks for confirmation), through the new
+  `POST /sc/wifi/forget`. It erases the saved WiFi credentials, both SocketClient's and the
+  copy the WiFi stack keeps for its own auto-connect, and reboots: with no credentials the
+  device starts its access point, so WiFi can be set up again. The work is done from `loop()`
+  half a second after the reply. Sketches that added this themselves (Pumper did, by rewriting
+  `/sc/wifi` to a page of its own) can drop that code.
+
 ## [1.15.0] - 2026-12-04
 
 ### Added

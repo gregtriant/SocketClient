@@ -63,6 +63,20 @@ void WebserverManager::_setupWebServer()
             //  _initAPMode();
         });
 
+    // Forget WiFi: erase the saved credentials and reboot, so the device comes up in access
+    // point mode for setting WiFi up again. Done from loop() 500 ms later: the reply has to get
+    // out first, NVS isn't thread-safe, and a reboot inside an async callback panics on the ESP8266.
+    _server.on("/sc/wifi/forget", AsyncWebRequestMethod::HTTP_POST, [this](AsyncWebServerRequest *request)
+        {
+            if (_wifiManager == nullptr) {
+                request->send(503, "text/plain", "WiFi management not available");
+                return;
+            }
+            request->send(200, "text/plain", "WiFi forgotten. Rebooting...");
+            _forgetWifiAt = millis();
+            _forgetWifiPending = true;
+        });
+
     _server.on("/sc/reboot", AsyncWebRequestMethod::HTTP_GET, [this](AsyncWebServerRequest *request)
         {
             this->_sendRebootPage(request);
@@ -361,5 +375,13 @@ void WebserverManager::loop()
     _otaRebootPending = false;
     if (_reboot) _reboot(System::RebootReason::Ota);
     else         System::reboot(System::RebootReason::Ota);
+  }
+
+  // Forget WiFi (/sc/wifi/forget), half a second after the reply went out.
+  if (_forgetWifiPending && millis() - _forgetWifiAt >= 500) {
+    _forgetWifiPending = false;
+    if (_wifiManager) _wifiManager->forgetCredentials();
+    if (_reboot) _reboot(System::RebootReason::Cmd);
+    else         System::reboot(System::RebootReason::Cmd);
   }
 }

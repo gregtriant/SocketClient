@@ -61,6 +61,10 @@ protected:
     bool _otaOk = false;
     volatile bool _otaRebootPending = false;
     unsigned long _otaRebootAt = 0;
+
+    // /sc/wifi/forget: same, the credentials are erased and the device rebooted from loop().
+    volatile bool _forgetWifiPending = false;
+    unsigned long _forgetWifiAt = 0;
 public:
     WebserverManager(int port, WifiManager *wifiManager, DeviceInfo_t *deviceInfo, std::function<String()> getCurrentStatus);
 
