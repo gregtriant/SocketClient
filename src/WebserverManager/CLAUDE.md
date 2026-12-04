@@ -11,8 +11,10 @@
 | `/sc/wifi/connect` | POST | `_handleWifiConnect` | Saves credentials + calls `_wifiManager->init()` |
 | `/sc/wifi/disconnect` | GET | inline lambda | Calls `WiFi.disconnect(true)` |
 | `/sc/upload` | GET | `_sendUploadPage` | OTA firmware upload page |
-| `/sc/upload` | POST | inline lambdas | Streams firmware via `Update` API; reboots on success |
-| `/sc/info` | GET | inline lambda | Returns JSON: product, version, device, heap, ssid, rssi |
+| `/sc/upload` | POST | inline lambdas | Streams firmware via `Update` API; reboots on success (from `loop()`, see below) |
+| `/sc/on` | GET | inline lambda | `SocketClient::socketOn()` via `setSocketSwitch()`, not saved; redirects to `/sc/` |
+| `/sc/off` | GET | inline lambda | `SocketClient::socketOff()` via `setSocketSwitch()`, not saved; redirects to `/sc/` |
+| `/sc/info` | GET | inline lambda | Returns JSON: product, version, device, heap, ssid, rssi, `socket` (state via `setSocketState()`: `off` / `wifi off` / `no wifi` / `connecting` / `connected`; the `/sc` page shows it and polls every 2 s) |
 | `/sc/status` | GET | inline lambda | Returns JSON from `_getCurrentStatus` callback |
 | `/sc/wifi/scan` | GET | inline lambda | Async WiFi scan — see below |
 | `/sc/style.css` | GET | inline lambda | Shared CSS for all pages; served with `Cache-Control: max-age=3600` |
@@ -52,10 +54,35 @@ The WiFi page polls `/sc/wifi/scan` every 1500 ms until it receives a `200`.
 
 ## Spinner + Reset Pattern
 
-Reboot and upload pages share the same UX pattern:
+Reboot and upload pages share the same start:
 1. Button click → disable + hide button, show inline `.spinner` div, fire the action (POST)
-2. `checkOnline()` polls `HEAD /sc/` every 3 s
-3. On success → hide spinner, re-show and re-enable button (no redirect)
+2. `checkOnline()` waits for the device to come back
+
+The reboot page's `checkOnline()` polls `HEAD /sc/` every 3 s. **The server has no HEAD
+handlers** (`HTTP_GET` routes don't answer HEAD), so that request falls through to the
+not-found redirect to `/sc/wifi`, which doesn't answer HEAD either: it loops until the fetch
+gives up, and the page keeps polling. Not fixed there yet.
+
+The upload page's `checkOnline()` (since 1.15.0): counts the seconds, waits ~7 s so the old
+firmware can't answer for the new one, then polls `GET /sc/info` every second with a 2 s
+`AbortController` timeout. On an answer it shows `Back online, version <version>`, waits 4 s
+so that can be read, and opens `/` (the app's own page; without one, the not-found redirect
+lands on `/sc/wifi`). After 90 s it gives up with a message.
+
+## `/sc/upload` on the ESP8266
+
+The ESP8266 `Updater` differs from the ESP32 `Update` in two ways that break a naive handler:
+- **No unknown size.** `UPDATE_SIZE_UNKNOWN` (0xFFFFFFFF) overflows its rounded-size check to
+  0, so `begin()` passes and the image is written from `FS_start` on - over the filesystem
+  where Preferences live. `begin()` is given `(ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000`
+  instead, and `end(true)` trims it to what arrived.
+- **It yields.** Without `Update.runAsync(true)` it calls `yield()` before each sector erase,
+  and `yield()` (like `delay()`) inside an async web callback panics: the device resets on the
+  first 4 KB.
+
+On both chips the reboot after success is not done in the callback: the POST handler replies,
+sets `_otaRebootPending`, and `loop()` calls the `setReboot()` hook (`SocketClient::reboot(Ota)`,
+which closes the socket first) 500 ms later, so the reply gets out.
 
 ## WiFi Page Connect
 

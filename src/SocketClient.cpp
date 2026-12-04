@@ -729,6 +729,14 @@ void SocketClient::initWebserver(int port) {
     }
     _webserverManager = new WebserverManager(port, _wifiManager, &_deviceInfo,
                                              [this]() { return this->getCurrentStatus(); });
+    _webserverManager->setSocketSwitch([this](bool on) { if (on) socketOn(); else socketOff(); });
+    _webserverManager->setReboot([this](System::RebootReason reason) { reboot(reason); });
+    _webserverManager->setSocketState([this]() -> const char* {
+        if (!isSocketOn())                 return "off";        // socketOff() / /sc/off
+        if (!isWifiOn())                   return "wifi off";   // wifiOff(): the socket waits for it
+        if (WiFi.status() != WL_CONNECTED) return "no wifi";    // not connected to a network (yet)
+        return isConnected() ? "connected" : "connecting";
+    });
 }
 
 AsyncWebServer* SocketClient::getServer() {

@@ -94,6 +94,7 @@ void WebserverManager::_setupWebServer()
      * @param[out] SSID
      * @param[out] RSSI
      * @param[out] status
+     * @param[out] socket   "off", "wifi off", "no wifi", "connecting" or "connected" (since 1.15.0)
      * @param[out] lib      SocketClient library "<version> - <commit>"
      * @return json
      */
@@ -111,6 +112,7 @@ void WebserverManager::_setupWebServer()
             res += "\"ssid\":\"" + String(WiFi.SSID()) + "\",";
             res += "\"rssi\":" + String(WiFi.RSSI()) + ",";
             res += "\"channel\":" + String(WiFi.channel()) + ",";
+            if (_socketState) res += "\"socket\":\"" + String(_socketState()) + "\",";
             res += "\"lib\":\"" SOCKETCLIENT_LIB_INFO "\"";
             res += "}";
             //- res += "\"status\":" + status + "}";
@@ -159,33 +161,72 @@ void WebserverManager::_setupWebServer()
 
     _server.on("/sc/upload", AsyncWebRequestMethod::HTTP_POST,
         [this](AsyncWebServerRequest *request) {
-            bool error = Update.hasError();
-            request->send(error ? 500 : 200, "text/plain", error ? "OTA Update Failed!" : "Update Successful! Rebooting...");
-            if (!error) {
-                delay(1000);
-                System::reboot(System::RebootReason::Ota);
+            // Runs after the whole body, so after the upload callback below is done.
+            if (_otaOk) {
+                request->send(200, "text/plain", "Update Successful! Rebooting...");
+                _otaRebootAt = millis();
+                _otaRebootPending = true;   // loop() reboots, once the reply is out
+            } else {
+#if defined(ESP8266)
+                request->send(500, "text/plain", String("OTA Update Failed! ") + Update.getErrorString());
+#else
+                request->send(500, "text/plain", String("OTA Update Failed! ") + Update.errorString());
+#endif
             }
         },
         [this](AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool final) {
             if (!index) {
+                _otaOk = false;
                 SC_LOGD(SERVER_TAG, "Update Start: %s", filename.c_str());
-                // Use UPDATE_SIZE_UNKNOWN to tell the library we don't know the size yet
-                if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
+#if defined(ESP8266)
+                // The ESP8266 Updater has no "unknown size": UPDATE_SIZE_UNKNOWN (0xFFFFFFFF)
+                // overflows its space check and the image would be written over the filesystem
+                // (Preferences live there). Give it all the free sketch space instead, sector
+                // aligned and one sector short, as its own examples do; end(true) trims it.
+                if (Update.isRunning()) Update.end();   // leftover from an aborted upload
+                // Without runAsync(true) it yield()s while erasing flash, and a yield() inside an
+                // async web callback panics: the device would reset on the first 4 KB.
+                Update.runAsync(true);
+                uint32_t maxSize = (ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000;
+#else
+                if (Update.isRunning()) Update.abort();   // leftover from an aborted upload
+                uint32_t maxSize = UPDATE_SIZE_UNKNOWN;
+#endif
+                if (!Update.begin(maxSize, U_FLASH)) {
                     Update.printError(Serial);
                 }
             }
-            if (!Update.hasError()) {
+            if (Update.isRunning() && !Update.hasError()) {
                 if (Update.write(data, len) != len) {
                     Update.printError(Serial);
                 }
             }
             if (final) {
-                if (Update.end(true)) { // true = sets the size to the current index
+                if (Update.isRunning() && Update.end(true)) { // true = sets the size to the current index
+                    _otaOk = true;
                     SC_LOGD(SERVER_TAG, "Update Success: %u bytes", (uint32_t)(index + len));
                 } else {
                     Update.printError(Serial);
                 }
             }
+        });
+
+    // Switch the socket now, without saving anything: after a reboot it starts as the sketch
+    // says. Then redirect to /sc/, whose "SocketClient:" line shows the new state at once
+    // (isSocketOn() changes immediately; the work itself is done on the next SocketClient::loop()).
+    // Registered before /sc, which would otherwise catch them (prefix match).
+    _server.on("/sc/on", AsyncWebRequestMethod::HTTP_GET, [this](AsyncWebServerRequest *request)
+        {
+            if (!_socketSwitch) { request->send(503, "text/plain", "Not available"); return; }
+            _socketSwitch(true);
+            request->redirect("/sc/");
+        });
+
+    _server.on("/sc/off", AsyncWebRequestMethod::HTTP_GET, [this](AsyncWebServerRequest *request)
+        {
+            if (!_socketSwitch) { request->send(503, "text/plain", "Not available"); return; }
+            _socketSwitch(false);
+            request->redirect("/sc/");
         });
 
     _server.on("/sc/style.css", AsyncWebRequestMethod::HTTP_GET, [this](AsyncWebServerRequest *request)
@@ -314,4 +355,11 @@ void WebserverManager::_handleWifiConnect(AsyncWebServerRequest *request)
 void WebserverManager::loop()
 {
   if (!_started) _tryBeginServer();
+
+  // Reboot after a successful /sc/upload, half a second after the reply went out.
+  if (_otaRebootPending && millis() - _otaRebootAt >= 500) {
+    _otaRebootPending = false;
+    if (_reboot) _reboot(System::RebootReason::Ota);
+    else         System::reboot(System::RebootReason::Ota);
+  }
 }

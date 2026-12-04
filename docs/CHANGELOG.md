@@ -1,5 +1,35 @@
 # Changelog for Socket Client library
 
+## [1.15.0] - 2026-12-04
+
+### Added
+
+- `GET /sc/on` and `GET /sc/off` switch the socket connection on or off at once, through
+  `socketOn()` / `socketOff()`, then redirect to `/sc/`, which shows the new state. Nothing is
+  saved: after a reboot the device starts as the sketch says. Like the rest of the local pages
+  they have no password.
+- `/sc/info` has a `socket` field: `off` (switched off), `wifi off`, `no wifi` (not connected
+  to a network yet), `connecting` or `connected`. The `/sc` page shows it at the top as
+  "SocketClient: On, connected" etc., refreshed every 2 s.
+
+### Fixed
+
+- `/sc/upload` on the ESP8266. It never worked there:
+  - `Update.begin(UPDATE_SIZE_UNKNOWN)`: the ESP8266 `Updater` has no unknown size, and
+    0xFFFFFFFF overflows its space check, so the image would have been written over the
+    filesystem (where Preferences, and so the WiFi credentials, live). It now gets the free
+    sketch space, and `end(true)` trims it to the real size.
+  - The `Updater` `yield()`s before each flash erase unless `runAsync(true)` is set, and a
+    `yield()` inside an async web callback panics: the device reset on the first 4 KB. In
+    practice that is what happened, before anything was written.
+- The reboot after a successful `/sc/upload` no longer runs inside the web callback (on the
+  ESP8266 its `delay(1000)` panicked as well). The reply is sent, and `loop()` reboots 500 ms
+  later through `reboot(Ota)`, which closes the socket first. On both chips.
+- A failed upload now says why: the `Update` error string is in the 500 reply.
+- The upload page no longer sits on "Rebooting..." for ever. It polled `HEAD /sc/`, which this
+  server never answers (no HEAD handlers; the not-found redirect loops). It now polls
+  `GET /sc/info` with a timeout, shows the version the device came back with, and opens `/`.
+
 ## [1.14.0] - 2026-11-11
 
 ### Added

@@ -69,10 +69,32 @@ const char UPLOAD_HTML[] PROGMEM = R"rawliteral(
     };
     xhr.send(formData);
   }
+  // Called ~3 s after "Rebooting...": wait for the device to go down and come back, show the
+  // version it now runs, then open the main page. Polls GET /sc/info (the server has no HEAD
+  // handlers), each try cut off after 2 s - a rebooting device often just doesn't answer.
+  var rbStart = 0;
   function checkOnline(){
-    fetch('/sc/',{method:'HEAD'})
-      .then(()=>{ window.location.href='/sc/'; })
-      .catch(()=>{setTimeout(checkOnline,3000);});
+    if (!rbStart) rbStart = Date.now();
+    var msg = document.getElementById('uploadMsg');
+    msg.textContent = 'Rebooting... ' + (Math.round((Date.now() - rbStart) / 1000) + 3) + ' s';
+    // Give it time to really go down, so the old firmware isn't taken for the new one.
+    if (Date.now() - rbStart < 4000) { setTimeout(checkOnline, 1000); return; }
+    var ctl = new AbortController();
+    var t = setTimeout(function(){ ctl.abort(); }, 2000);
+    fetch('/sc/info', {cache: 'no-store', signal: ctl.signal})
+      .then(function(r){ clearTimeout(t); if (!r.ok) throw 0; return r.json(); })
+      .then(function(d){
+        msg.textContent = 'Back online, version ' + d.version + '. Opening the main page...';
+        setTimeout(function(){ window.location.href = '/'; }, 4000);   // long enough to read
+      })
+      .catch(function(){
+        clearTimeout(t);
+        if (Date.now() - rbStart > 90000) {
+          msg.textContent = 'The device did not come back within 90 s. Check it, then open the main page by hand.';
+          return;
+        }
+        setTimeout(checkOnline, 1000);
+      });
   }
 </script>
 </body>

@@ -19,6 +19,7 @@
 
 #include "../WifiManager/WifiManager.h"
 #include "../SocketClientDefs.h"
+#include "../System/System.h"
 
 class WebserverManager
 {
@@ -48,6 +49,18 @@ protected:
 
     std::function<String()> _getCurrentStatus = nullptr;
     bool _started = false;
+
+    // Set by SocketClient (see the setters below); routes that need them answer 503 while unset.
+    std::function<void(bool on)> _socketSwitch = nullptr;
+    std::function<void(System::RebootReason)> _reboot = nullptr;
+    std::function<const char*()> _socketState = nullptr;
+
+    // /sc/upload: the reboot after a successful upload is done from loop(), not the web
+    // callback - the reply has to get out first, and on the ESP8266 a delay()/reboot inside an
+    // async web callback panics.
+    bool _otaOk = false;
+    volatile bool _otaRebootPending = false;
+    unsigned long _otaRebootAt = 0;
 public:
     WebserverManager(int port, WifiManager *wifiManager, DeviceInfo_t *deviceInfo, std::function<String()> getCurrentStatus);
 
@@ -60,4 +73,13 @@ public:
     // captures a null _wifiManager. SocketClient::init() calls this right after it creates the
     // real WifiManager, so /sc/wifi/connect etc. work regardless of call order.
     void setWifiManager(WifiManager *wifiManager) { _wifiManager = wifiManager; }
+
+    // /sc/on, /sc/off: SocketClient::socketOn()/socketOff().
+    void setSocketSwitch(std::function<void(bool on)> fn) { _socketSwitch = fn; }
+    // Reboot after /sc/upload: SocketClient::reboot(), which closes the socket first.
+    // Unset, System::reboot() is called directly.
+    void setReboot(std::function<void(System::RebootReason)> fn) { _reboot = fn; }
+    // "socket" in /sc/info: "off", "wifi off", "no wifi", "connecting" or "connected".
+    // Unset, /sc/info leaves the field out.
+    void setSocketState(std::function<const char*()> fn) { _socketState = fn; }
 };
