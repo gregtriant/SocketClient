@@ -15,7 +15,7 @@
 | `/sc/upload` | POST | inline lambdas | Streams firmware via `Update` API; reboots on success (from `loop()`, see below) |
 | `/sc/on` | GET | inline lambda | `SocketClient::socketOn()` via `setSocketSwitch()`, not saved; redirects to `/sc/` |
 | `/sc/off` | GET | inline lambda | `SocketClient::socketOff()` via `setSocketSwitch()`, not saved; redirects to `/sc/` |
-| `/sc/info` | GET | inline lambda | Returns JSON: product, version, device, heap, ssid, rssi, `socket` (state via `setSocketState()`: `off` / `wifi off` / `no wifi` / `connecting` / `connected`; the `/sc` page shows it and polls every 2 s) |
+| `/sc/info` | GET | inline lambda | Returns JSON: product, version, device, heap, ssid, rssi, channel, ip, `socket` (state via `setSocketState()`: `off` / `wifi off` / `no wifi` / `connecting` / `connected`; the `/sc` page shows it and polls every 2 s) |
 | `/sc/status` | GET | inline lambda | Returns JSON from `_getCurrentStatus` callback |
 | `/sc/wifi/scan` | GET | inline lambda | Async WiFi scan — see below |
 | `/sc/style.css` | GET | inline lambda | Shared CSS for all pages; served with `Cache-Control: max-age=3600` |

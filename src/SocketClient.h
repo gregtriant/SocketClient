@@ -146,6 +146,16 @@ class SocketClient {
     bool _wifi_on = true;     // what loop() last applied
     void _applyOnOff();
 
+    // mDNS (<_mdnsName>.local). Run from loop(): started once WiFi is connected, restarted when
+    // the IP changes, stopped when WiFi drops; advertises _http._tcp once a webserver exists.
+    const char *_mdnsName = nullptr;   // nullptr/empty = off
+    int _webPort = 0;                  // initWebserver()'s port, 0 = no webserver
+    bool _mdnsStarted = false;
+    bool _mdnsHttp = false;            // _http._tcp service added
+    IPAddress _mdnsIP;
+    unsigned long _mdnsRetryAt = 0;
+    void _mdnsLoop();
+
     // How many browsers have this device open, from the server's "@subs" message. Reset to 0
     // on disconnect: the server sends "@subs" right after "connected", but a sketch's
     // connected() callback runs before that message is processed, so a reconnect would
@@ -250,6 +260,11 @@ public:
     // (like setToken()); password must be 8-63 chars (WPA2-PSK requirement) or it is ignored
     // and the AP stays open - see WifiManager::setApPassword().
     void setPasswordAP(const char *password) { this->_apPassword = password; }
+
+    // mDNS host name without ".local" (e.g. "pumper" -> pumper.local); nullptr/empty = off.
+    // Same as SocketClientConfig_t::mdnsName. Call before init(); the string must outlive the
+    // SocketClient.
+    void setMdnsName(const char *name) { this->_mdnsName = name; }
 
     void initWebserver(int port = 80);
 

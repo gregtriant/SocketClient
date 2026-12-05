@@ -107,6 +107,8 @@ void WebserverManager::_setupWebServer()
      * @param[out] freeHeap
      * @param[out] SSID
      * @param[out] RSSI
+     * @param[out] channel
+     * @param[out] ip       station IP (0.0.0.0 when not connected)
      * @param[out] status
      * @param[out] socket   "off", "wifi off", "no wifi", "connecting" or "connected" (since 1.15.0)
      * @param[out] lib      SocketClient library "<version> - <commit>"
@@ -126,6 +128,7 @@ void WebserverManager::_setupWebServer()
             res += "\"ssid\":\"" + String(WiFi.SSID()) + "\",";
             res += "\"rssi\":" + String(WiFi.RSSI()) + ",";
             res += "\"channel\":" + String(WiFi.channel()) + ",";
+            res += "\"ip\":\"" + WiFi.localIP().toString() + "\",";
             if (_socketState) res += "\"socket\":\"" + String(_socketState()) + "\",";
             res += "\"lib\":\"" SOCKETCLIENT_LIB_INFO "\"";
             res += "}";

@@ -106,6 +106,9 @@ struct SocketClientConfig_t {
     const bool isSSL;            // is the socket server using SSL
     const char *token;           // token for authentication
     bool handleWifi = false;     // enable WifiManager + NVSManager
+    // mDNS host name without ".local", e.g. "pumper" -> http://pumper.local.
+    // nullptr/empty = no mDNS. ESP32 and ESP8266 only.
+    const char *mdnsName = nullptr;
 
     /* functions */
     SendStatusFunction sendStatus;

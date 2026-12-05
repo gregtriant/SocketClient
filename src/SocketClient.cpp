@@ -17,6 +17,9 @@
 #ifdef ESP32
 #include <esp_idf_version.h>
 #include <esp_task_wdt.h>
+#include <ESPmDNS.h>
+#elif defined(ESP8266)
+#include <ESP8266mDNS.h>
 #endif
 
 unsigned long SocketClient::last_dog = 0;
@@ -727,6 +730,7 @@ void SocketClient::initWebserver(int port) {
         SC_LOGW(WS_TAG, "Webserver already initialized");
         return;
     }
+    _webPort = port;   // advertised over mDNS, see _mdnsLoop()
     _webserverManager = new WebserverManager(port, _wifiManager, &_deviceInfo,
                                              [this]() { return this->getCurrentStatus(); });
     _webserverManager->setSocketSwitch([this](bool on) { if (on) socketOn(); else socketOff(); });
@@ -752,6 +756,7 @@ void SocketClient::init(const SocketClientConfig_t *config) {
     ASSIGN_IF_NOT_NULLPTR(_deviceType, config->type);
     ASSIGN_IF_NOT_NULLPTR(_socketHostURL, config->host);
     ASSIGN_IF_NOT_NULLPTR(_token, config->token);
+    ASSIGN_IF_NOT_NULLPTR(_mdnsName, config->mdnsName);
 
     ASSIGN_IF_NOT_NULLPTR(sendStatus, config->sendStatus);
     ASSIGN_IF_NOT_NULLPTR(receivedCommand, config->receivedCommand);
@@ -802,6 +807,40 @@ void SocketClient::_applyOnOff() {
     }
 }
 
+// mDNS responder for <_mdnsName>.local, on the station interface only (not in AP mode).
+// Started once WiFi is connected and restarted when the IP changes, so a reconnect, a new
+// network from /sc/wifi or a DHCP change all keep the name pointing at the device.
+void SocketClient::_mdnsLoop() {
+#if defined(ESP32) || defined(ESP8266)
+    if (!_mdnsName || !*_mdnsName) return;
+
+    const bool up = WiFi.status() == WL_CONNECTED;
+    if (_mdnsStarted && (!up || !(WiFi.localIP() == _mdnsIP))) {
+        SC_LOGI(WS_TAG, "mDNS stopped");
+        MDNS.end();
+        _mdnsStarted = false;
+        _mdnsHttp = false;
+    }
+    if (up && !_mdnsStarted && (long)(millis() - _mdnsRetryAt) >= 0) {
+        if (MDNS.begin(_mdnsName)) {
+            _mdnsStarted = true;
+            _mdnsIP = WiFi.localIP();
+            SC_LOGI(WS_TAG, "mDNS: %s.local -> %s", _mdnsName, _mdnsIP.toString().c_str());
+        } else {
+            SC_LOGW(WS_TAG, "mDNS start failed for %s.local, retrying in 10 s", _mdnsName);
+            _mdnsRetryAt = millis() + 10000;
+        }
+    }
+    if (_mdnsStarted && !_mdnsHttp && _webPort > 0) {   // initWebserver() may come later
+        MDNS.addService("http", "tcp", _webPort);
+        _mdnsHttp = true;
+    }
+#ifdef ESP8266
+    if (_mdnsStarted) MDNS.update();   // the ESP8266 responder is polled, not a task
+#endif
+#endif
+}
+
 void SocketClient::reboot(System::RebootReason reason) {
     SC_LOGI(WS_TAG, "Reboot requested: %s", System::rebootReasonCode(reason));
     _rebootReason = reason;
@@ -825,6 +864,7 @@ void SocketClient::loop() {
         reconnect();
     }
     if (_webserverManager) _webserverManager->loop();
+    _mdnsLoop();
     // Not pumped while off: WebSocketsClient::loop() is what reconnects a closed socket.
     if (_webSocket && _socket_on) _webSocket->loop();
     if (_diagnostics) _diagnostics->loop();

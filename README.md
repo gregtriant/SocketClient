@@ -93,6 +93,7 @@ All options are set via `SocketClientConfig_t`:
 | `isSSL` | `bool` | `true` | Use SSL/TLS |
 | `token` | `const char *` | `""` | Authentication token |
 | `handleWifi` | `bool` | `false` | Let the library manage WiFi, NVS, and AP mode |
+| `mdnsName` | `const char*` | `nullptr` | mDNS host name without ".local" (e.g. `"pumper"` → `pumper.local`); `nullptr` = no mDNS |
 | `sendStatus` | callback | — | Called when server requests device status |
 | `receivedCommand` | callback | — | Called when server sends a command |
 | `entityChanged` | callback | — | Called when a tracked entity changes on the server |

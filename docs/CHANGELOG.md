@@ -1,5 +1,18 @@
 # Changelog for Socket Client library
 
+## [1.17.0] - 2026-12-05
+
+### Added
+
+- mDNS: set `mdnsName` in `SocketClientConfig_t` (or call `setMdnsName()` before `init()`) to
+  make the device reachable as `<name>.local`, e.g. `"pumper"` -> `http://pumper.local`. The
+  name has no ".local". It starts once WiFi is connected and restarts when the IP changes
+  (reconnect, new network, DHCP). It stops when WiFi drops. It advertises `_http._tcp` on the
+  `initWebserver()` port. Everything runs from `loop()`, which also polls the ESP8266
+  responder. Station only: not in AP mode. ESP32 and ESP8266. Off by default.
+- `/sc/info` has an `ip` field (the station IP, `0.0.0.0` when not connected), between
+  `channel` and `socket`. The `/sc` page shows it under channel.
+
 ## [1.16.0] - 2026-12-04
 
 ### Added
