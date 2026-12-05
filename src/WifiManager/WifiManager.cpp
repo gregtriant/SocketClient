@@ -5,6 +5,110 @@
 #if defined(ESP32) || defined(LIBRETUYA)
 #include <lwip/dns.h>
 #endif
+#if defined(ESP32)
+#include <lwip/tcpip.h>
+#endif
+
+
+#if defined(ESP32)
+// Forget the DNS servers (and cached/pending lookups) the moment the station link goes down,
+// so the next connection - whether WifiManager's own WiFi.begin() or arduino-esp32's built-in
+// auto-reconnect, which never goes through _connectingToWifi() - starts with an empty server
+// list that only that connection's DHCP lease fills in. lwIP's server list is global and DHCP
+// only overwrites the slots its lease provides, so stale servers could otherwise linger.
+// Done on disconnect rather than right before WiFi.begin(): by then auto-reconnect may already
+// have got a lease, and WiFi.begin() with unchanged credentials returns early without a new
+// DHCP, which would leave no DNS server at all. Runs on the tcpip thread, which owns the table.
+static void _resetDnsOnLinkDown(arduino_event_id_t, arduino_event_info_t)
+{
+    tcpip_callback([](void *) {
+        for (u8_t i = 0; i < DNS_MAX_SERVERS; i++) {
+            dns_setserver(i, nullptr);
+        }
+        dns_clear_cache();
+    }, nullptr);
+}
+
+// Sets lwIP's DNS server list to `list` (n entries, slots past n emptied). The write itself
+// runs on the tcpip thread, which owns the list; reading it (_currentDnsServers) from the
+// app task is a plain read of a few words and harmless.
+static ip_addr_t s_dnsOrder[DNS_MAX_SERVERS];
+static void _setDnsOrder(const IPAddress *list, int n)
+{
+    for (int i = 0; i < DNS_MAX_SERVERS; i++) {
+        memset(&s_dnsOrder[i], 0, sizeof(s_dnsOrder[i]));
+        IP_SET_TYPE_VAL(s_dnsOrder[i], IPADDR_TYPE_V4);
+        ip_2_ip4(&s_dnsOrder[i])->addr = (i < n) ? (uint32_t)list[i] : 0;
+    }
+    tcpip_callback([](void *) {
+        for (u8_t i = 0; i < DNS_MAX_SERVERS; i++) {
+            dns_setserver(i, &s_dnsOrder[i]);
+        }
+    }, nullptr);
+}
+
+// The non-empty servers currently in use, in order. Returns how many.
+static int _currentDnsServers(IPAddress *out)
+{
+    int n = 0;
+    for (u8_t i = 0; i < DNS_MAX_SERVERS; i++) {
+        const ip_addr_t *a = dns_getserver(i);
+        uint32_t v4 = (a && IP_IS_V4(a)) ? ip_2_ip4(a)->addr : 0;
+        if (v4) out[n++] = IPAddress(v4);
+    }
+    return n;
+}
+
+static void _logDnsOrder(const char *what, const IPAddress *list, int n)
+{
+    String s;
+    for (int i = 0; i < n; i++) {
+        if (i) s += ", ";
+        s += list[i].toString();
+    }
+    SC_LOGI(WIFI_TAG, "DNS %s: %s", what, s.length() ? s.c_str() : "(none)");
+}
+
+// Gateway first, then the DHCP servers (duplicates and empty slots dropped). Seen on real
+// hardware: right after a (re)connect, queries to the DHCP-provided public resolvers
+// (8.8.8.8) went unanswered for ~20 s while the router's own DNS answered at once - lwIP
+// spends several seconds on each silent server, so hostByName() hit its 15 s limit and the
+// socket connect failed. Not done with WiFi.config(), which stops DHCP lease renewal (see
+// git history); a lease renewal later just puts its own servers back in the first slots.
+static void _preferGatewayDns()
+{
+    IPAddress cur[DNS_MAX_SERVERS];
+    int n = _currentDnsServers(cur);
+    IPAddress order[DNS_MAX_SERVERS];
+    int m = 0;
+    IPAddress gw = WiFi.gatewayIP();
+    if ((uint32_t)gw != 0) order[m++] = gw;
+    for (int i = 0; i < n && m < DNS_MAX_SERVERS; i++) {
+        if (cur[i] != gw) order[m++] = cur[i];
+    }
+    _setDnsOrder(order, m);
+    _logDnsOrder("order", order, m);
+}
+#endif
+
+
+void WifiManager::rotateDnsServers()
+{
+#if defined(ESP32)
+    IPAddress cur[DNS_MAX_SERVERS];
+    int n = _currentDnsServers(cur);
+    if (n < 2) {
+        _logDnsOrder("lookup failed, nothing to rotate", cur, n);
+        return;
+    }
+    IPAddress order[DNS_MAX_SERVERS];
+    for (int i = 0; i < n; i++) {
+        order[i] = cur[(i + 1) % n];
+    }
+    _setDnsOrder(order, n);
+    _logDnsOrder("lookup failed, rotated to", order, n);
+#endif
+}
 
 
 WifiManager::WifiManager(NVSManager *nvsManager, const String& ap_ssid, std::function<void()> onInternetRestored, std::function<void()> onInternetLost)
@@ -18,6 +122,10 @@ WifiManager::WifiManager(NVSManager *nvsManager, const String& ap_ssid, std::fun
     _local_ip = WiFi.localIP().toString(); // in case already connected to wifi
     _nvsManager->getWifiCredentials(_wifi_ssid, _wifi_password);
     _boot_time = millis();
+#if defined(ESP32)
+    WiFi.onEvent(_resetDnsOnLinkDown, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+    WiFi.onEvent(_resetDnsOnLinkDown, ARDUINO_EVENT_WIFI_STA_LOST_IP);
+#endif
 }
 
 
@@ -259,6 +367,9 @@ void WifiManager::_wifiConnected()
         return; // unreachable, kept for clarity
     }
     SC_LOGI(WIFI_TAG, "Connected to %s! IP address: %s", _wifi_ssid.c_str(), WiFi.localIP().toString().c_str());
+#if defined(ESP32)
+    _preferGatewayDns();
+#endif
 
     // Modem sleep (the default WiFi power-save mode) puts the radio into a low-power listen
     // cycle between transmissions, which can drop a UDP reply that lands while the radio is

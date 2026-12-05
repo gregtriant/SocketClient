@@ -628,6 +628,23 @@ void SocketClient::reconnect(bool resetBackoff) {
     WiFi.hostname(String(_deviceType) + "-" + String(_deviceApp));
 
     SC_LOGD(WS_TAG, "<reconnect>");
+
+#if defined(ESP32)
+    // Resolve the host here first. On success the answer is in lwIP's cache, so the
+    // WebSockets library's own lookup in beginSSL()/begin() returns at once. On failure the
+    // socket isn't opened at all: the DNS order is rotated and the next attempt comes in
+    // DNS_RETRY_MS. The old socket (if any) stops its own 5 s auto-retries meanwhile, each of
+    // which would block loop() on another failing lookup.
+    IPAddress hostIP;
+    if (!hostIP.fromString(_socketHostURL) && !WiFi.hostByName(_socketHostURL, hostIP)) {
+        SC_LOGW(WS_TAG, "DNS lookup of %s failed, retrying in %lu ms", _socketHostURL, DNS_RETRY_MS);
+        WifiManager::rotateDnsServers();
+        stopReconnect();
+        _pendingWifiReconnect = true;
+        _pendingWifiReconnectAt = millis() + DNS_RETRY_MS;
+        return;
+    }
+#endif
     if (_webSocket) {
         if (_webSocket->isConnected()) {
             _webSocket->disconnect();

@@ -94,6 +94,12 @@ protected:
     std::function<void()> _onInternetRestored;
     std::function<void()> _onInternetLost;
 public:
+    // DNS server order (ESP32 only; no-op elsewhere). On every WiFi connect the gateway is
+    // put first, ahead of the DHCP-provided servers (see _wifiConnected()). When a lookup
+    // still fails, rotateDnsServers() moves the first server to the back so the next attempt
+    // starts with a different one. Logs the new order.
+    static void rotateDnsServers();
+
     WifiManager(NVSManager *nvsManager, const String& ap_ssid, std::function<void()> onInternetRestored = nullptr, std::function<void()> onInternetLost = nullptr);
 
     // Opts the AP into WPA2 instead of the open-network default. Must be called before the AP

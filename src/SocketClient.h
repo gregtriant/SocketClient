@@ -134,6 +134,11 @@ class SocketClient {
     // reconnect() this many ms out; loop() fires it once the deadline passes. 0/false = none
     // pending.
     static const unsigned long WIFI_RECONNECT_GRACE_MS = 1500;
+    // reconnect() resolves the socket host itself before opening the socket. When that fails
+    // it rotates the DNS server order (WifiManager::rotateDnsServers()) and tries again this
+    // many ms later, through the same pending-reconnect path, instead of waiting out the
+    // watchdog's 30 s+ backoff.
+    static const unsigned long DNS_RETRY_MS = 5000;
     bool _pendingWifiReconnect = false;
     unsigned long _pendingWifiReconnectAt = 0;
 
